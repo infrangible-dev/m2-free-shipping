@@ -2,7 +2,7 @@
 
 <!--
  * @author      Andreas Knollmann
- * @copyright   2014-2024 Softwareentwicklung Andreas Knollmann
+ * @copyright   Copyright (c) 2014-2026 Softwareentwicklung Andreas Knollmann
  * @license     http://www.opensource.org/licenses/mit-license.php MIT
 -->
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_file.xsd">
@@ -13,16 +13,18 @@
                     <label>Check Product Attributes</label>
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                 </field>
-                <field id="product_attributes" translate="label" sortOrder="51" showInDefault="1" showInWebsite="1" showInStore="1">
+                <field id="product_attributes" translate="label comment" sortOrder="51" showInDefault="1" showInWebsite="1" showInStore="1">
                     <label>Product Attributes</label>
+                    <comment>Attributes with options: the label in the store view. Yes/no attributes: 1 or 0. If "Any" is set to "Yes", one product with the value is enough, otherwise all products in the cart must have it.</comment>
                     <frontend_model>Infrangible\FreeShipping\Block\Adminhtml\Form\Field\ProductAttributeValues</frontend_model>
                     <backend_model>Magento\Config\Model\Config\Backend\Serialized\ArraySerialized</backend_model>
                     <depends>
                         <field id="check_product_attributes">1</field>
                     </depends>
                 </field>
-                <field id="disable_other" translate="label" sortOrder="60" type="select" showInDefault="1" showInWebsite="1" canRestore="1">
+                <field id="disable_other" translate="label comment" sortOrder="60" type="select" showInDefault="1" showInWebsite="1" canRestore="1">
                     <label>Disable other delivery methods</label>
+                    <comment>If free shipping is available, only this method is offered.</comment>
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                 </field>
             </group>

@@ -2,176 +2,118 @@
 
 declare(strict_types=1);
 
+/**
+ * @author      Andreas Knollmann
+ * @copyright   Copyright (c) 2014-2026 Softwareentwicklung Andreas Knollmann
+ * @license     http://www.opensource.org/licenses/mit-license.php MIT
+ */
+
 namespace Infrangible\FreeShipping\Model\Carrier;
 
-use FeWeDev\Base\Arrays;
-use FeWeDev\Base\Json;
 use FeWeDev\Base\Variables;
-use Infrangible\Core\Helper\Attribute;
-use Infrangible\Core\Helper\Database;
-use Magento\Catalog\Model\Product;
+use Infrangible\FreeShipping\Model\ProductAttributeConditions;
 use Magento\Framework\App\Config\ScopeConfigInterface;
+use Magento\OfflineShipping\Model\Carrier\Freeshipping as OfflineFreeshipping;
 use Magento\Quote\Model\Quote\Address\RateRequest;
+use Magento\Quote\Model\Quote\Address\RateResult\Error;
 use Magento\Quote\Model\Quote\Address\RateResult\ErrorFactory;
 use Magento\Quote\Model\Quote\Address\RateResult\MethodFactory;
-use Magento\Quote\Model\Quote\Item\AbstractItem;
+use Magento\Shipping\Model\Rate\Result;
 use Magento\Shipping\Model\Rate\ResultFactory;
 use Psr\Log\LoggerInterface;
 
 /**
- * @author      Andreas Knollmann
- * @copyright   2014-2024 Softwareentwicklung Andreas Knollmann
- * @license     http://www.opensource.org/licenses/mit-license.php MIT
+ * Free shipping that also depends on the attributes of the products in the cart.
  */
-class Freeshipping
-    extends \Magento\OfflineShipping\Model\Carrier\Freeshipping
+class Freeshipping extends OfflineFreeshipping
 {
-    /** @var Variables */
-    protected $variables;
-
-    /** @var Arrays */
-    protected $arrays;
-
-    /** @var Json */
-    protected $json;
-
-    /** @var Attribute */
-    protected $attributeHelper;
-
-    /** @var Database */
-    protected $databaseHelper;
-
+    /**
+     * @param ScopeConfigInterface $scopeConfig
+     * @param ErrorFactory $rateErrorFactory
+     * @param LoggerInterface $logger
+     * @param ResultFactory $rateResultFactory
+     * @param MethodFactory $rateMethodFactory
+     * @param ProductAttributeConditions $conditions
+     * @param Variables $variables
+     * @param array $data
+     * @phpstan-param array<string, mixed> $data
+     */
     public function __construct(
         ScopeConfigInterface $scopeConfig,
         ErrorFactory $rateErrorFactory,
         LoggerInterface $logger,
         ResultFactory $rateResultFactory,
         MethodFactory $rateMethodFactory,
-        Variables $variables,
-        Arrays $arrays,
-        Json $json,
-        Attribute $attributeHelper,
-        Database $databaseHelper,
+        protected ProductAttributeConditions $conditions,
+        protected Variables $variables,
         array $data = []
     ) {
         parent::__construct($scopeConfig, $rateErrorFactory, $logger, $rateResultFactory, $rateMethodFactory, $data);
-
-        $this->variables = $variables;
-        $this->arrays = $arrays;
-        $this->json = $json;
-        $this->attributeHelper = $attributeHelper;
-        $this->databaseHelper = $databaseHelper;
     }
 
-    public function collectRates(RateRequest $request)
+    /**
+     * Offers free shipping if the conditions of Magento and those of the product attributes are met.
+     *
+     * Free shipping of a cart price rule does not depend on the product attributes.
+     *
+     * @param RateRequest $request
+     *
+     * @return Result|Error|bool
+     */
+    public function collectRates(RateRequest $request): Result|Error|bool
     {
-        if (!$this->getConfigData('check_product_attributes')) {
-            return parent::collectRates($request);
-        }
+        if ($this->getConfigFlag('active') && $this->getConfigFlag('check_product_attributes')) {
+            $this->_updateFreeMethodQuote($request);
 
-        if (!$this->getConfigFlag('active')) {
-            return false;
-        }
-
-        $result = $this->_rateResultFactory->create();
-
-        $this->_updateFreeMethodQuote($request);
-
-        if ($request->getFreeShipping() || $this->isFreeShippingRequired($request)) {
-            $method = $this->_rateMethodFactory->create();
-
-            $method->setDataUsingMethod('carrier', 'freeshipping');
-            $method->setDataUsingMethod('carrier_title', $this->getConfigData('title'));
-            $method->setDataUsingMethod('method', 'freeshipping');
-            $method->setDataUsingMethod('method_title', $this->getConfigData('name'));
-            $method->setPrice('0.00');
-            $method->setDataUsingMethod('cost', '0.00');
-
-            $result->append($method);
-        } elseif ($this->getConfigData('showmethod')) {
-            $error = $this->_rateErrorFactory->create();
-
-            $error->setDataUsingMethod('carrier', $this->_code);
-            $error->setDataUsingMethod('carrier_title', $this->getConfigData('title'));
-            $errorMsg = $this->getConfigData('specificerrmsg');
-            $error->setDataUsingMethod(
-                'error_message',
-                $errorMsg ? : __('Sorry, but we can\'t deliver to the destination country with this shipping module.')
-            );
-
-            return $error;
-        }
-
-        return $result;
-    }
-
-    private function isFreeShippingRequired(RateRequest $request): bool
-    {
-        if ($this->checkProductAttributes($request) === false) {
-            return false;
-        }
-
-        $minSubtotal = $request->getPackageValueWithDiscount();
-
-        if ($request->getDataUsingMethod('base_subtotal_with_discount_incl_tax')
-            && $this->getConfigFlag(
-                'tax_including'
-            )) {
-
-            $minSubtotal = $request->getDataUsingMethod('base_subtotal_with_discount_incl_tax');
-        }
-
-        return $minSubtotal >= $this->getConfigData('free_shipping_subtotal');
-    }
-
-    private function checkProductAttributes(RateRequest $request): bool
-    {
-        $result = true;
-
-        $productAttributes = $this->getConfigData('product_attributes');
-
-        if (!$this->variables->isEmpty($productAttributes)) {
-            $dbAdapter = $this->databaseHelper->getDefaultConnection();
-
-            $productAttributes = $this->json->decode($productAttributes);
-
-            foreach ($productAttributes as $productAttributeData) {
-                $attributeCode = $this->arrays->getValue($productAttributeData, 'product_attribute');
-                $value = $this->arrays->getValue($productAttributeData, 'value');
-                $any = $this->arrays->getValue($productAttributeData, 'any');
-
-                $attributeResult = !$any;
-
-                if ($attributeCode) {
-                    try {
-                        foreach ($request->getAllItems() as $item) {
-                            if ($item instanceof AbstractItem) {
-                                $product = $item->getProduct();
-
-                                $productValue = $this->attributeHelper->getAttributeValue(
-                                    $dbAdapter,
-                                    Product::ENTITY,
-                                    $attributeCode,
-                                    intval($product->getId()),
-                                    intval($product->getStoreId())
-                                );
-
-                                if ($any) {
-                                    $attributeResult = $attributeResult || $productValue == $value;
-                                } else {
-                                    $attributeResult = $attributeResult && $productValue == $value;
-                                }
-                            }
-                        }
-                    } catch (\Exception $exception) {
-                        $this->_logger->error($exception);
-                    }
-                }
-
-                $result = $result && $attributeResult;
+            if (! $request->getData('free_shipping') && ! $this->hasProductAttributes($request)) {
+                return $this->getNotApplicableResult();
             }
         }
 
-        return $result;
+        return parent::collectRates($request);
+    }
+
+    /**
+     * Checks the attributes of the products in the cart.
+     *
+     * @param RateRequest $request
+     *
+     * @return bool
+     */
+    private function hasProductAttributes(RateRequest $request): bool
+    {
+        $items = $request->getData('all_items');
+
+        return $this->conditions->areMet(
+            $this->getConfigData('product_attributes'),
+            is_array($items) ? $items : [],
+            $this->variables->intValue($request->getData('store_id') ?? 0)
+        );
+    }
+
+    /**
+     * Returns the same result as Magento if the minimum order amount is not reached.
+     *
+     * @return Result|Error
+     */
+    private function getNotApplicableResult(): Result|Error
+    {
+        if (! $this->getConfigFlag('showmethod')) {
+            return $this->_rateResultFactory->create();
+        }
+
+        $message = $this->variables->stringValueOrDefault($this->getConfigData('specificerrmsg'));
+
+        $error = $this->_rateErrorFactory->create();
+
+        $error->setData('carrier', $this->_code);
+        $error->setData('carrier_title', $this->getConfigData('title'));
+        $error->setData(
+            'error_message',
+            $message !== '' ? $message :
+                __('Sorry, but we can\'t deliver to the destination country with this shipping module.')
+        );
+
+        return $error;
     }
 }

@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+/**
+ * @author      Andreas Knollmann
+ * @copyright   Copyright (c) 2014-2026 Softwareentwicklung Andreas Knollmann
+ * @license     http://www.opensource.org/licenses/mit-license.php MIT
+ */
+
 namespace Infrangible\FreeShipping\Block\Adminhtml\Form\Field;
 
 use Magento\Config\Model\Config\Source\Yesno;
@@ -9,54 +15,53 @@ use Magento\Framework\View\Element\Context;
 use Magento\Framework\View\Element\Html\Select;
 
 /**
- * @author      Andreas Knollmann
- * @copyright   2014-2024 Softwareentwicklung Andreas Knollmann
- * @license     http://www.opensource.org/licenses/mit-license.php MIT
+ * Select field with yes and no.
  */
-class Any
-    extends Select
+class Any extends Select
 {
-    /** @var Yesno */
-    protected $sourceYesno;
-
     /**
      * @param Context $context
-     * @param Yesno   $sourceYesno
-     * @param array   $data
+     * @param Yesno $sourceYesno
+     * @param array $data
+     * @phpstan-param array<string, mixed> $data
      */
-    public function __construct(Context $context, Yesno $sourceYesno, array $data = [])
+    public function __construct(Context $context, protected Yesno $sourceYesno, array $data = [])
     {
         parent::__construct($context, $data);
-
-        $this->sourceYesno = $sourceYesno;
     }
 
     /**
+     * Sets the name of the select field.
+     *
      * @param string $value
      *
-     * @return $this
+     * @return Any
      */
-    public function setInputName(string $value): Select
+    public function setInputName(string $value): Any
     {
         return $this->setData('name', $value);
     }
 
     /**
-     * @param $value
+     * Sets the ID of the select field.
      *
-     * @return $this
+     * @param string $value
+     *
+     * @return Any
      */
-    public function setInputId($value): Select
+    public function setInputId(string $value): Any
     {
         return $this->setId($value);
     }
 
     /**
+     * Adds the options, if none were set, and renders the select field.
+     *
      * @return string
      */
     public function _toHtml(): string
     {
-        if (!$this->getOptions()) {
+        if (! $this->getOptions()) {
             $this->setOptions($this->sourceYesno->toOptionArray());
         }
 
